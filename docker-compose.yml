@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: getknowledge-db
+    environment:
+      POSTGRES_USER: getknowledge_user
+      POSTGRES_PASSWORD: postgres_dev_password
+      POSTGRES_DB: getknowledge_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./deployment/migrate.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U getknowledge_user -d getknowledge_dev"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - getknowledge-network
+
+  # Backend API
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: getknowledge-api
+    environment:
+      NODE_ENV: development
+      PORT: 5000
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: getknowledge_user
+      DB_PASSWORD: postgres_dev_password
+      DB_NAME: getknowledge_dev
+      JWT_SECRET: dev_jwt_secret_32_characters_long
+      CORS_ORIGIN: http://localhost:3000
+      LOG_LEVEL: debug
+    ports:
+      - "5000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app/backend
+      - /app/backend/node_modules
+    command: npm run dev
+    networks:
+      - getknowledge-network
+
+  # Frontend (optional - usually run separately)
+  frontend:
+    image: node:20-alpine
+    container_name: getknowledge-web
+    working_dir: /app
+    environment:
+      REACT_APP_API_URL: http://localhost:5000/api/admin
+      PORT: 3000
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    command: npm start
+    depends_on:
+      - backend
+    networks:
+      - getknowledge-network
+
+  # PgAdmin for database management (optional)
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: getknowledge-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@getknowledge.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres
+    networks:
+      - getknowledge-network
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  getknowledge-network:
+    driver: bridge
+
+# Usage:
+# docker-compose up                    # Start all services
+# docker-compose up -d                 # Start in background
+# docker-compose down                  # Stop all services
+# docker-compose logs -f               # View logs
+# docker-compose exec postgres psql -U getknowledge_user -d getknowledge_dev  # Access DB
+# 
+# Services will be available at:
+# - Backend: http://localhost:5000
+# - Frontend: http://localhost:3000
+# - PgAdmin: http://localhost:5050

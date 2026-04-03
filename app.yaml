@@ -1,0 +1,123 @@
+name: getknowledge-app
+region: nyc
+services:
+  # Backend API Service
+  - name: api
+    github:
+      repo: YOUR_GITHUB_USERNAME/getknowledge
+      branch: main
+      deploy_on_push: true
+    build_command: npm install && npm run build
+    run_command: npm start
+    http_port: 5000
+    engines:
+      node:
+        node_version: "20"
+    source_dir: backend
+    cors:
+      allow_origins:
+        - prefix: https://getknowledge.your-domain.com
+      allow_methods:
+        - GET
+        - POST
+        - PUT
+        - DELETE
+        - OPTIONS
+      allow_headers:
+        - Content-Type
+        - Authorization
+      max_age_seconds: 3600
+      allow_credentials: true
+    health_check:
+      http_path: /health
+    env:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "5000"
+      - key: DB_HOST
+        value: ${db.HOSTNAME}
+      - key: DB_PORT
+        value: ${db.PORT}
+      - key: DB_NAME
+        value: ${db.DATABASE}
+      - key: DB_USER
+        value: ${db.USERNAME}
+      - key: DB_PASSWORD
+        value: ${db.PASSWORD}
+      - key: JWT_SECRET
+        scope: RUN_TIME
+        value: CHANGE_ME_TO_SECURE_SECRET_32_CHARS_MIN
+      - key: CORS_ORIGIN
+        value: https://getknowledge.your-domain.com
+      - key: LOG_LEVEL
+        value: info
+    min_instance_count: 1
+    max_instance_count: 3
+    instance_size_slug: basic-s
+    log_destinations:
+      - name: datadog
+        datadog:
+          api_key: ${DATADOG_API_KEY}
+          env: production
+
+  # Frontend Static Site Service
+  - name: web
+    source_dir: frontend
+    build_command: npm install && npm run build
+    github:
+      repo: YOUR_GITHUB_USERNAME/getknowledge
+      branch: main
+      deploy_on_push: true
+    http_port: 80
+    envs:
+      - key: REACT_APP_API_URL
+        value: https://api.getknowledge.your-domain.com/api/admin
+    routes:
+      - path: /
+        source:
+          name: web
+    static_sites:
+      - source_dir: frontend/build
+        routes:
+          - path: /
+            match_prefix: true
+
+databases:
+  - name: db
+    engine: PG
+    version: "15"
+    production: true
+    size: db-s-2vcpu-4gb
+    num_nodes: 3
+    region: nyc
+    db_name: getknowledge_prod
+    db_user: getknowledge_user
+    backup:
+      retention_days: 30
+      frequency: daily
+
+# Domain configuration
+domains:
+  - domain: getknowledge.your-domain.com
+    type: PRIMARY
+    wildcard: false
+
+static_sites:
+  - name: web
+    source_dir: frontend/build
+    routes:
+      - path: /
+        match_prefix: true
+
+# Ingress configuration for routing
+ingress:
+  rules:
+    - match:
+        path:
+          prefix: /api/
+      redirect:
+        authority: api.getknowledge.your-domain.com
+        port: 443
+        scheme: https
+        strict_http_redirect: true
